@@ -1,9 +1,9 @@
 # ScrollIt (Internal Samsung Auto-Scroll Tool)
 
 [![Repository](https://img.shields.io/badge/GitHub-Majkey25%2Fscrollit-181717?logo=github)](https://github.com/Majkey25/scrollit)
-[![Release](https://img.shields.io/github/v/release/Majkey25/scrollit?display_name=tag)](https://github.com/Majkey25/scrollit/releases/tag/v1.0.0)
-[![Download APK](https://img.shields.io/badge/Download-APK-111111?logo=android&logoColor=white)](https://github.com/Majkey25/scrollit/releases/download/v1.0.0/scrollit-v1.0.0-debug.apk)
-[![License: MIT](https://img.shields.io/badge/License-MIT-111111.svg)](./LICENSE)
+[![Release](https://img.shields.io/github/v/release/Majkey25/scrollit?display_name=tag)](https://github.com/Majkey25/scrollit/releases/latest)
+[![Download APK](https://img.shields.io/badge/Download-APK-111111?logo=android&logoColor=white)](#download-apk)
+[![Project license](https://img.shields.io/badge/License-Source--visible-111111.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%2014%2B-111111?logo=android&logoColor=white)](https://developer.android.com)
 [![Language](https://img.shields.io/badge/Language-Kotlin-111111?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 
@@ -14,12 +14,14 @@ ScrollIt is a Kotlin Android app for internal use on Samsung phones. It provides
 
 ## Download APK
 
-ScrollIt can now be downloaded directly from GitHub Releases.
+**Already using 1.0.0 or a beta?** Version 1.0.1 uses a new release key.
+Android cannot install it over the earlier debug builds. Uninstalling clears
+local settings. If you choose to switch, note your speed, mode and motion
+settings first. After a fresh install, restore those settings and grant the
+permissions for your chosen mode again.
 
-- Current stable release: [ScrollIt v1.0.0](https://github.com/Majkey25/scrollit/releases/tag/v1.0.0)
-- Direct APK download: [scrollit-v1.0.0-debug.apk](https://github.com/Majkey25/scrollit/releases/download/v1.0.0/scrollit-v1.0.0-debug.apk)
-- Published: August 12, 2026
-- Package: debug-signed APK for direct testing outside Google Play
+* [Download ScrollIt 1.0.1 for Android](https://github.com/Majkey25/scrollit/releases/download/v1.0.1/scrollit-v1.0.1.apk)
+* [Release notes and SHA-256 checksum](https://github.com/Majkey25/scrollit/releases/tag/v1.0.1)
 
 ## What the app does
 
@@ -85,22 +87,23 @@ cd /workspace/scrollit
 
 ## GitHub Releases
 
-This repository now publishes installable APK files from GitHub tags that start with `v`.
+From 1.0.1 onward, keep the same ScrollIt release key for Android updates.
+The SHA-256 fingerprint of the signing certificate is
+`13625792bdfff51eb3d376c517cda925933dc157eb6f242e1dbb49f4864c9563`.
 
-### Current release
+1. Tag the reviewed commit on `main` with `v` followed by the app's `versionName`.
+2. Check that [Build unsigned release APK](.github/workflows/release-apk.yml)
+   passed for that commit. It tests and builds the app without publishing.
+3. Sign the verified release APK locally with `apksigner`. Keep the key
+   outside the repository. Run `apksigner verify --verbose --print-certs`
+   on the signed APK and compare the certificate with the fingerprint above.
+4. Publish the signed APK and its `SHA256SUMS.txt` on the matching GitHub
+   release. Download the public APK and verify its checksum and signature.
 
-1. GitHub release page: [v1.0.0](https://github.com/Majkey25/scrollit/releases/tag/v1.0.0)
-2. Downloaded asset name: `scrollit-v1.0.0-debug.apk`
-3. Release channel: stable
+## USB install of a debug build
 
-### How new releases are published
-
-1. Push the commit to `main`
-2. Create a version tag such as `v1.0.1`
-3. Push the tag to GitHub
-4. GitHub Actions builds the APK and attaches it to the matching release
-
-## USB install via ADB
+Use a test device without the official release installed. The debug key differs
+from the release key.
 
 ```powershell
 adb devices
@@ -185,5 +188,5 @@ app/src/main/res/xml/
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+See [LICENSE](./LICENSE) for official releases, source code and earlier versions.
 

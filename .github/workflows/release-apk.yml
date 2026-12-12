@@ -1,4 +1,4 @@
-name: Release APK
+name: Build unsigned release APK
 
 on:
   push:
@@ -7,28 +7,32 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing git tag to publish
+        description: Existing version tag to build for signing
         required: true
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
     steps:
+      - name: Validate version tag
+        run: |
+          [[ "$RELEASE_TAG" == v* ]]
+          git check-ref-format "refs/tags/$RELEASE_TAG"
+
       - name: Checkout repository
+        id: source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-
-      - name: Checkout requested tag
-        if: github.event_name == 'workflow_dispatch'
-        env:
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: git checkout --detach "refs/tags/$RELEASE_TAG"
+          persist-credentials: false
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
 
       - name: Set up Java 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -43,70 +47,22 @@ jobs:
           cache-provider: basic
           gradle-version: wrapper
 
-      - name: Resolve release metadata
-        id: meta
-        shell: bash
-        env:
-          REQUESTED_TAG: ${{ inputs.tag }}
-        run: |
-          tag="${GITHUB_REF_NAME}"
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            tag="$REQUESTED_TAG"
-          fi
-          [[ "$tag" != -* ]]
-          git check-ref-format "refs/tags/$tag"
-          prerelease=false
-          if [[ "$tag" == *-* ]]; then
-            prerelease=true
-          fi
-          {
-            echo "tag=$tag"
-            echo "apk_name=scrollit-${tag}-debug.apk"
-            echo "prerelease=$prerelease"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Build APK and run checks
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug lintRelease assembleRelease
 
-      - name: Prepare release asset
-        shell: bash
-        env:
-          APK_NAME: ${{ steps.meta.outputs.apk_name }}
+      - name: Check release identity
+        working-directory: app/build/outputs/apk/release
         run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/$APK_NAME"
-          cat <<'EOF' > dist/release-notes.md
-          ScrollIt AutoScroll update.
+          jq -e --arg tag "$RELEASE_TAG" '
+            .applicationId == "cz.teply.scrollit" and .variantName == "release" and
+            (.elements | length) == 1 and .elements[0].outputFile == "app-release-unsigned.apk" and
+            ("v" + .elements[0].versionName) == $tag
+          ' output-metadata.json
 
-          - Touch remains the default and works without Shizuku
-          - AutoScroll injects a continuous touch stream through Shizuku
-          - Verified with Ultimate Guitar Tabs 7.3.22
-          - 30 slow speed levels work in both modes
-          - Clear red status when the selected backend is unavailable
-          - Shizuku setup guide in the README
-          - Debug-signed APK for manual installation
-          EOF
-
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
-          APK_NAME: ${{ steps.meta.outputs.apk_name }}
-          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          tag="$RELEASE_TAG"
-          title="ScrollIt ${tag}"
-          asset="dist/$APK_NAME"
-          notes="dist/release-notes.md"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$asset" --clobber
-            gh release edit "$tag" --title "$title" --notes-file "$notes"
-            exit 0
-          fi
-          args=("$tag" "$asset" --title "$title" --notes-file "$notes")
-          if [ "$PRERELEASE" = "true" ]; then
-            args+=(--prerelease)
-          fi
-          gh release create "${args[@]}"
+      - name: Upload unsigned APK for local signing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scrollit-unsigned-${{ steps.source.outputs.commit }}
+          if-no-files-found: error
+          retention-days: 14
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
