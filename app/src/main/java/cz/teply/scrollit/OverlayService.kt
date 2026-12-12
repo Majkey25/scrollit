@@ -35,10 +35,6 @@ class OverlayService : Service() {
     private var lastExpandedX: Int? = null
     private var lastExpandedY: Int? = null
     private val shizukuStateListener: () -> Unit = {
-        if (activeMode == ScrollMode.AUTO_SCROLL && !ShizukuAutoScrollEngine.isRunning()) {
-            activeMode = null
-            updateActionStatus(getString(R.string.overlay_injection_failed), isError = true)
-        }
         refreshPermissionStatus()
         renderRunningState()
     }
@@ -66,7 +62,7 @@ class OverlayService : Service() {
         }
 
         refreshStoredSettings()
-        if (expandedView == null && bubbleView == null) {
+        if (expandedView == null || (intent?.action == ACTION_SHOW_OVERLAY && bubbleView != null)) {
             showExpandedOverlay()
         }
 
@@ -75,14 +71,17 @@ class OverlayService : Service() {
 
     private fun refreshStoredSettings() {
         val settings = ScrollSettingsStore.load(this)
-        if (activeMode != null && activeMode != settings.mode) {
+        if (selectedMode != settings.mode) {
+            if (activeMode == null) {
+                updateActionStatus(getString(R.string.overlay_idle), isError = false)
+            }
             stopAutoScroll()
         }
         selectedSpeedLevel = settings.speedLevel
         selectedMode = settings.mode
         ScrollAccessibilityService.instance?.updateSpeedLevel(selectedSpeedLevel)
         ShizukuAutoScrollEngine.updateSpeedLevel(selectedSpeedLevel)
-        if (expandedView == null && bubbleView == null) {
+        if (expandedView == null || bubbleView != null) {
             return
         }
         refreshPermissionStatus()
@@ -128,10 +127,7 @@ class OverlayService : Service() {
             dp(ScrollConfig.overlayMarginDp),
         )
 
-        if (!view.isAttachedToWindow) {
-            windowManager.addView(view, params)
-            animateOverlayIn(view)
-        }
+        addOverlay(view, params)
 
         refreshPermissionStatus()
         renderSpeedLevel()
@@ -167,9 +163,9 @@ class OverlayService : Service() {
         }
 
         view.findViewById<Button>(R.id.startStopButton).setOnClickListener {
-            if (isAutoScrollRunning()) {
+            // A Shizuku failure can be queued while the button still says Stop.
+            if (activeMode != null) {
                 stopAutoScroll()
-                updateActionStatus(getString(R.string.overlay_stopped), isError = false)
             } else {
                 startAutoScroll()
             }
@@ -193,8 +189,13 @@ class OverlayService : Service() {
     private fun renderRunningState(animate: Boolean = false) {
         val view = expandedView ?: return
         val running = isAutoScrollRunning()
+        if (!running && activeMode != null) {
+            val error = if (activeMode == ScrollMode.AUTO_SCROLL) getString(R.string.overlay_injection_failed) else null
+            clearActiveScroll(error)
+        }
         val button = view.findViewById<Button>(R.id.startStopButton)
         button.animate().cancel()
+        button.text = getString(if (running) R.string.stop_button else R.string.start_button)
 
         if (animate) {
             val halfDuration = ScrollConfig.controlAnimationDurationMs / 2
@@ -202,7 +203,6 @@ class OverlayService : Service() {
                 .alpha(0.55f)
                 .setDuration(halfDuration)
                 .withEndAction {
-                    button.text = getString(if (running) R.string.stop_button else R.string.start_button)
                     button.backgroundTintList = ColorStateList.valueOf(
                         getColor(if (running) R.color.control_on_primary else R.color.control_primary),
                     )
@@ -215,7 +215,6 @@ class OverlayService : Service() {
                 .start()
         } else {
             button.alpha = 1f
-            button.text = getString(if (running) R.string.stop_button else R.string.start_button)
             button.backgroundTintList = ColorStateList.valueOf(
                 getColor(if (running) R.color.control_on_primary else R.color.control_primary),
             )
@@ -256,10 +255,7 @@ class OverlayService : Service() {
             dp(ScrollConfig.overlayMarginDp),
         )
 
-        if (!bubble.isAttachedToWindow) {
-            windowManager.addView(bubble, bubbleLayoutParams)
-            animateOverlayIn(bubble)
-        }
+        addOverlay(bubble, bubbleLayoutParams)
     }
 
     private fun updateSelectedSpeedLevel(level: Int) {
@@ -370,21 +366,36 @@ class OverlayService : Service() {
             return
         }
 
+        if (!ShizukuAutoScrollEngine.stop()) {
+            showStartError(getString(R.string.overlay_injection_failed))
+            return
+        }
         val settings = ScrollSettingsStore.load(this)
-        when (val result = service.startAutoScroll(selectedSpeedLevel, settings)) {
-            AutoScrollResult.Started -> {
-                activeMode = ScrollMode.TOUCH
-                updateActionStatus(
-                    getString(R.string.overlay_running, selectedSpeedLevel),
-                    isError = false,
-                )
-            }
+        when (val result = service.startAutoScroll(selectedSpeedLevel, settings, ::onTouchScrollStopped)) {
+            AutoScrollResult.Started -> activeMode = ScrollMode.TOUCH
 
             is AutoScrollResult.Failed -> {
                 updateActionStatus(result.message, isError = true)
                 Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
             }
         }
+    }
+
+    private fun onTouchScrollStopped(error: AutoScrollResult.Failed?) {
+        if (activeMode != ScrollMode.TOUCH) return
+        clearActiveScroll(error?.message)
+        refreshPermissionStatus()
+        renderRunningState()
+    }
+
+    private fun clearActiveScroll(error: String? = null) {
+        activeMode = null
+        // A Stop tap can cancel the swipe before the finger lifts. Don't let it click Start.
+        expandedView?.findViewById<Button>(R.id.startStopButton)?.apply {
+            cancelPendingInputEvents()
+            isPressed = false
+        }
+        updateActionStatus(error ?: getString(R.string.overlay_stopped), isError = error != null)
     }
 
     private fun startShizukuAutoScroll() {
@@ -398,13 +409,7 @@ class OverlayService : Service() {
                 screen.y * ScrollConfig.gestureMinEndYFraction,
             )
         ) {
-            ShizukuStartResult.Started -> {
-                activeMode = ScrollMode.AUTO_SCROLL
-                updateActionStatus(
-                    getString(R.string.overlay_running, selectedSpeedLevel),
-                    isError = false,
-                )
-            }
+            ShizukuStartResult.Started -> activeMode = ScrollMode.AUTO_SCROLL
 
             ShizukuStartResult.InjectionFailed -> showStartError(
                 getString(R.string.overlay_injection_failed),
@@ -423,9 +428,11 @@ class OverlayService : Service() {
     }
 
     private fun stopAutoScroll() {
+        if (activeMode != null) clearActiveScroll()
         ScrollAccessibilityService.instance?.stopAutoScroll()
-        ShizukuAutoScrollEngine.stop()
-        activeMode = null
+        if (!ShizukuAutoScrollEngine.stop()) {
+            updateActionStatus(getString(R.string.overlay_injection_failed), isError = true)
+        }
     }
 
     private fun isAutoScrollRunning(): Boolean = when (activeMode) {
@@ -548,8 +555,16 @@ class OverlayService : Service() {
         return LayoutInflater.from(themedContext).inflate(layoutResId, parent, false)
     }
 
+    // The parent changes when WindowManager adds or removes a root. Attachment can lag by a frame.
+    private fun addOverlay(view: View, params: WindowManager.LayoutParams) {
+        if (view.parent == null) {
+            windowManager.addView(view, params)
+            animateOverlayIn(view)
+        }
+    }
+
     private fun removeOverlay(view: View?) {
-        if (view?.isAttachedToWindow == true) {
+        if (view?.parent != null) {
             windowManager.removeView(view)
         }
     }

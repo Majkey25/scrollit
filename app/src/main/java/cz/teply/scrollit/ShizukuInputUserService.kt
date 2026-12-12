@@ -16,7 +16,7 @@ class ShizukuInputUserService : IShizukuInputService.Stub {
     @Keep
     constructor(@Suppress("UNUSED_PARAMETER") context: Context)
 
-    private val injector by lazy(::InputEventInjector)
+    private val injector by lazy { TouchStream(InputEventInjector()::inject) }
 
     override fun startTouch(x: Float, y: Float): Boolean =
         runCatching { injector.startTouch(x, y) }.getOrDefault(false)
@@ -28,7 +28,7 @@ class ShizukuInputUserService : IShizukuInputService.Stub {
         runCatching { injector.finishTouch() }.getOrDefault(false)
 
     override fun destroy() {
-        runCatching { injector.finishTouch() }
+        runCatching { injector.cancelTouch() }
         exitProcess(0)
     }
 }
@@ -36,10 +36,6 @@ class ShizukuInputUserService : IShizukuInputService.Stub {
 private class InputEventInjector {
     private val inputManager: Any
     private val injectInputEvent: java.lang.reflect.Method
-    private var touchDown = false
-    private var touchDownTime = 0L
-    private var touchX = 0f
-    private var touchY = 0f
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -61,15 +57,29 @@ private class InputEventInjector {
         )
     }
 
+    fun inject(event: MotionEvent): Boolean =
+        injectInputEvent.invoke(inputManager, event, INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT) as Boolean
+
+    private companion object {
+        const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1
+    }
+}
+
+internal class TouchStream(private val inject: (MotionEvent) -> Boolean) {
+    private var releaseAction: Int? = null
+    private var touchDownTime = 0L
+    private var touchX = 0f
+    private var touchY = 0f
+
     @Synchronized
     fun startTouch(x: Float, y: Float): Boolean {
-        if (touchDown && !finishTouch()) {
+        if (!cancelTouch()) {
             return false
         }
         touchDownTime = SystemClock.uptimeMillis()
         val injected = injectTouch(MotionEvent.ACTION_DOWN, x, y)
         if (injected) {
-            touchDown = true
+            releaseAction = MotionEvent.ACTION_UP
             touchX = x
             touchY = y
         }
@@ -78,11 +88,14 @@ private class InputEventInjector {
 
     @Synchronized
     fun moveTouch(x: Float, y: Float): Boolean {
-        if (!touchDown) {
+        if (releaseAction != MotionEvent.ACTION_UP) {
             return false
         }
+        // A failed first move must not turn a stationary touch into a tap.
+        releaseAction = MotionEvent.ACTION_CANCEL
         val injected = injectTouch(MotionEvent.ACTION_MOVE, x, y)
         if (injected) {
+            releaseAction = MotionEvent.ACTION_UP
             touchX = x
             touchY = y
         }
@@ -90,13 +103,20 @@ private class InputEventInjector {
     }
 
     @Synchronized
+    fun cancelTouch(): Boolean {
+        if (releaseAction == null) return true
+        releaseAction = MotionEvent.ACTION_CANCEL
+        return finishTouch()
+    }
+
+    @Synchronized
     fun finishTouch(): Boolean {
-        if (!touchDown) {
-            return true
-        }
-        val injected = injectTouch(MotionEvent.ACTION_UP, touchX, touchY)
-        touchDown = false
-        return injected
+        val action = releaseAction ?: return true
+        // After a rejected or throwing UP, only cancel this same pointer.
+        releaseAction = MotionEvent.ACTION_CANCEL
+        if (!injectTouch(action, touchX, touchY)) return false
+        releaseAction = null
+        return true
     }
 
     private fun injectTouch(action: Int, x: Float, y: Float): Boolean {
@@ -107,7 +127,7 @@ private class InputEventInjector {
         val pointerCoords = MotionEvent.PointerCoords().apply {
             this.x = x
             this.y = y
-            pressure = if (action == MotionEvent.ACTION_UP) 0f else 1f
+            pressure = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0f else 1f
             size = 1f
         }
         val event = MotionEvent.obtain(
@@ -128,13 +148,9 @@ private class InputEventInjector {
         )
 
         return try {
-            injectInputEvent.invoke(inputManager, event, INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT) as Boolean
+            inject(event)
         } finally {
             event.recycle()
         }
-    }
-
-    private companion object {
-        const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_RESULT = 1
     }
 }

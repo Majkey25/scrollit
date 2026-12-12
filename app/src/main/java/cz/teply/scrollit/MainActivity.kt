@@ -110,8 +110,6 @@ class MainActivity : AppCompatActivity() {
             }
             val settings = ScrollSettingsStore.load(this).copy(mode = mode)
             ScrollSettingsStore.save(this, settings)
-            ScrollAccessibilityService.instance?.stopAutoScroll()
-            ShizukuAutoScrollEngine.stop()
             OverlayService.refreshIfRunning()
             refreshPermissionStatus()
         }

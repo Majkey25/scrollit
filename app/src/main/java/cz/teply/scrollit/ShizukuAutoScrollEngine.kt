@@ -43,13 +43,13 @@ object ShizukuAutoScrollEngine {
     private var binding = false
 
     @Volatile
-    private var running = false
-
-    @Volatile
     private var speedLevel = ScrollSpeed.DEFAULT_LEVEL
 
     private var touchX = 0f
     private var touchStartY = 0f
+    private var pendingRelease: IShizukuInputService? = null
+
+    @Volatile
     private var touchPath: ContinuousTouchPath? = null
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
@@ -57,10 +57,7 @@ object ShizukuAutoScrollEngine {
         notifyStateChanged()
     }
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        service = null
-        binding = false
-        stop()
-        notifyStateChanged()
+        setService(null)
     }
     private val permissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, result ->
         if (requestCode == REQUEST_CODE && result == PackageManager.PERMISSION_GRANTED) {
@@ -70,33 +67,25 @@ object ShizukuAutoScrollEngine {
     }
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, binder: IBinder?) {
-            service = binder?.takeIf(IBinder::pingBinder)?.let(IShizukuInputService.Stub::asInterface)
-            binding = false
-            notifyStateChanged()
+            setService(binder?.takeIf(IBinder::pingBinder)?.let(IShizukuInputService.Stub::asInterface))
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            service = null
-            binding = false
-            stop()
-            notifyStateChanged()
+            setService(null)
         }
     }
     private val touchTick = object : Runnable {
         override fun run() {
             synchronized(touchLock) {
-                if (!running) {
-                    return
-                }
+                val path = touchPath ?: return
                 val currentService = service
-                val path = touchPath
                 val profile = TouchScrollProfileFactory.create(speedLevel)
-                val nextY = path?.nextY(profile.distancePerTickPx)
+                val nextY = path.nextY(profile.distancePerTickPx)
                 val injected = try {
                     when {
-                        currentService == null || path == null -> false
+                        currentService == null -> false
                         nextY != null -> currentService.moveTouch(touchX, nextY)
-                        !currentService.finishTouch() -> false
+                        !finishTouch(currentService) -> false
                         else -> {
                             path.restart()
                             currentService.startTouch(touchX, touchStartY)
@@ -106,10 +95,8 @@ object ShizukuAutoScrollEngine {
                     false
                 }
                 if (!injected) {
-                    runCatching { currentService?.finishTouch() }
+                    stopLocked()
                     service = currentService?.takeIf { it.asBinder().isBinderAlive }
-                    running = false
-                    touchPath = null
                     notifyStateChanged()
                     return
                 }
@@ -200,9 +187,12 @@ object ShizukuAutoScrollEngine {
         if (currentState != ShizukuState.READY) {
             return ShizukuStartResult.Unavailable(currentState)
         }
-        val currentService = service ?: return ShizukuStartResult.Unavailable(ShizukuState.CONNECTING)
         synchronized(touchLock) {
+            val currentService = service ?: return ShizukuStartResult.Unavailable(ShizukuState.CONNECTING)
             val path = ContinuousTouchPath(startY, endY)
+            if (pendingRelease?.let(::finishTouch) == false) {
+                return ShizukuStartResult.InjectionFailed
+            }
             val injected = try {
                 currentService.startTouch(x, startY)
             } catch (_: Exception) {
@@ -216,7 +206,6 @@ object ShizukuAutoScrollEngine {
             touchX = x
             touchStartY = startY
             touchPath = path
-            running = true
             workerHandler.removeCallbacks(touchTick)
             workerHandler.postDelayed(
                 touchTick,
@@ -231,19 +220,39 @@ object ShizukuAutoScrollEngine {
         speedLevel = ScrollSpeed.clamp(level)
     }
 
-    fun isRunning(): Boolean = running
+    fun isRunning(): Boolean = touchPath != null
 
-    fun stop() {
-        synchronized(touchLock) {
-            val wasRunning = running
-            running = false
+    // Scrolling stops immediately. A live service may still owe a cancellation.
+    fun stop(): Boolean = synchronized(touchLock) {
+        val wasRunning = isRunning()
+        stopLocked()
+        if (wasRunning) notifyStateChanged()
+        pendingRelease == null
+    }
+
+    private fun stopLocked() {
+        if (isRunning()) {
+            touchPath = null
             workerHandler.removeCallbacks(touchTick)
-            if (wasRunning) {
-                runCatching { service?.finishTouch() }
-                touchPath = null
-                notifyStateChanged()
-            }
+            if (pendingRelease == null) service?.let(::finishTouch)
         }
+        // One cancellation attempt, always on the service that owns the touch.
+        pendingRelease?.let(::finishTouch)
+    }
+
+    private fun finishTouch(input: IShizukuInputService): Boolean {
+        val released = runCatching { input.finishTouch() }.getOrDefault(false)
+        pendingRelease = input.takeIf { !released && it.asBinder().isBinderAlive }
+        return released
+    }
+
+    private fun setService(input: IShizukuInputService?) {
+        synchronized(touchLock) {
+            if (isRunning() && service?.asBinder() != input?.asBinder()) stopLocked()
+            service = input
+            binding = false
+        }
+        notifyStateChanged()
     }
 
     private fun bindIfAllowed() {

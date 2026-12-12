@@ -11,8 +11,7 @@ class ScrollAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private var speedLevel = ScrollSpeed.DEFAULT_LEVEL
     private var settings = ScrollSettings.defaults
-    private var running = false
-    private val repeatScroll = Runnable { dispatchNextBatch() }
+    private var currentSession: ScrollSession? = null
 
     override fun onServiceConnected() {
         instance = this
@@ -32,15 +31,20 @@ class ScrollAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun startAutoScroll(level: Int, newSettings: ScrollSettings): AutoScrollResult {
+    fun startAutoScroll(
+        level: Int,
+        newSettings: ScrollSettings,
+        onStopped: (AutoScrollResult.Failed?) -> Unit,
+    ): AutoScrollResult {
         stopAutoScroll()
         if (!ScrollSettingsStore.hasAccessibilityConsent(this)) {
             return AutoScrollResult.Failed(getString(R.string.accessibility_consent_required))
         }
         speedLevel = ScrollSpeed.clamp(level)
         settings = newSettings
-        running = true
-        return dispatchNextBatch()
+        val session = ScrollSession(onStopped)
+        currentSession = session
+        return dispatchNextBatch(session)
     }
 
     fun updateSpeedLevel(level: Int) {
@@ -52,13 +56,32 @@ class ScrollAccessibilityService : AccessibilityService() {
     }
 
     fun stopAutoScroll() {
-        running = false
-        handler.removeCallbacks(repeatScroll)
+        val session = currentSession ?: return
+        currentSession = null
+        handler.removeCallbacks(session)
+        session.onStopped(null)
     }
 
-    fun isAutoScrollRunning(): Boolean = running
+    fun isAutoScrollRunning(): Boolean = currentSession != null
 
-    private fun dispatchNextBatch(): AutoScrollResult {
+    private inner class ScrollSession(
+        val onStopped: (AutoScrollResult.Failed?) -> Unit,
+    ) : GestureResultCallback(), Runnable {
+        override fun onCompleted(gestureDescription: GestureDescription?) {
+            if (currentSession === this) handler.post(this)
+        }
+
+        override fun onCancelled(gestureDescription: GestureDescription?) {
+            if (currentSession === this) stopAutoScroll()
+        }
+
+        override fun run() {
+            val result = dispatchNextBatch(this)
+            if (result is AutoScrollResult.Failed) onStopped(result)
+        }
+    }
+
+    private fun dispatchNextBatch(session: ScrollSession): AutoScrollResult {
         val profile = ScrollGestureProfileFactory.create(settings, speedLevel)
 
         val path = Path()
@@ -82,24 +105,8 @@ class ScrollAccessibilityService : AccessibilityService() {
         }
         val gesture = gestureBuilder.build()
 
-        val accepted = dispatchGesture(
-            gesture,
-            object : GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    if (running) {
-                        handler.post(repeatScroll)
-                    }
-                }
-
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    running = false
-                }
-            },
-            null,
-        )
-
-        if (!accepted) {
-            running = false
+        if (!dispatchGesture(gesture, session, null)) {
+            currentSession = null
             return AutoScrollResult.Failed(getString(R.string.overlay_gesture_failed))
         }
 
