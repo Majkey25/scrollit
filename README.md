@@ -37,6 +37,19 @@ permissions for your chosen mode again.
 
 ## Required permissions
 
+Start with **Touch** for ordinary swipes. If the floating controls appear but the page stays still, check the service for the selected mode.
+
+```mermaid
+flowchart TD
+    Overlay["Allow drawing over other apps"] --> Mode{"Scroll mode"}
+    Mode -->|Touch| A["Enable ScrollIt Accessibility"]
+    Mode -->|AutoScroll| B["Start Shizuku and authorize ScrollIt"]
+    A --> Swipe["Repeated gestures"]
+    B --> Hold["One continuous moving touch"]
+```
+
+[PermissionState](app/src/main/java/cz/teply/scrollit/PermissionState.kt) tracks readiness. [OverlayService](app/src/main/java/cz/teply/scrollit/OverlayService.kt) runs the controls. When switching modes, return to the main screen to check the newly selected service.
+
 [Privacy policy, terms and data deletion](https://majkey25.github.io/scrollit/)
 are linked from the main screen. Version 1.0.1 asks for explicit Accessibility
 gesture consent and removes unused screen-content retrieval capability.
@@ -189,4 +202,3 @@ app/src/main/res/xml/
 ## License
 
 See [LICENSE](./LICENSE) for official releases, source code and earlier versions.
-
