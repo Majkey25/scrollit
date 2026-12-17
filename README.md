@@ -3,7 +3,7 @@
 [![Repository](https://img.shields.io/badge/GitHub-Majkey25%2Fscrollit-181717?logo=github)](https://github.com/Majkey25/scrollit)
 [![Release](https://img.shields.io/github/v/release/Majkey25/scrollit?display_name=tag)](https://github.com/Majkey25/scrollit/releases/latest)
 [![Download APK](https://img.shields.io/badge/Download-APK-111111?logo=android&logoColor=white)](#download-apk)
-[![Project license](https://img.shields.io/badge/License-Source--visible-111111.svg)](./LICENSE)
+[![Project license](https://img.shields.io/badge/License-MIT-111111.svg)](./LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%2014%2B-111111?logo=android&logoColor=white)](https://developer.android.com)
 [![Language](https://img.shields.io/badge/Language-Kotlin-111111?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 
@@ -201,4 +201,4 @@ app/src/main/res/xml/
 
 ## License
 
-See [LICENSE](./LICENSE) for official releases, source code and earlier versions.
+The original source is available under the [MIT License](./LICENSE). For older releases, check the license shipped with that version.
