@@ -199,6 +199,10 @@ app/src/main/res/xml/
   scroll_accessibility_service.xml
 ```
 
+## Contributing
+
+Anyone can contribute. See [Contributing](CONTRIBUTING.md) for the fork-and-PR process and how to check your change.
+
 ## License
 
 The original source is available under the [MIT License](./LICENSE). For older releases, check the license shipped with that version.
