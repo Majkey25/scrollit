@@ -14,14 +14,14 @@ ScrollIt is a Kotlin Android app for internal use on Samsung phones. It provides
 
 ## Download APK
 
-**Already using 1.0.0 or a beta?** Version 1.0.1 uses a new release key.
+**Already using 1.0.0 or a beta?** ScrollIt has used a new release key since 1.0.1.
 Android cannot install it over the earlier debug builds. Uninstalling clears
 local settings. If you choose to switch, note your speed, mode and motion
 settings first. After a fresh install, restore those settings and grant the
 permissions for your chosen mode again.
 
-* [Download ScrollIt 1.0.1 for Android](https://github.com/Majkey25/scrollit/releases/download/v1.0.1/scrollit-v1.0.1.apk)
-* [Release notes and SHA-256 checksum](https://github.com/Majkey25/scrollit/releases/tag/v1.0.1)
+* [Download ScrollIt 1.0.2 for Android](https://github.com/Majkey25/scrollit/releases/download/v1.0.2/scrollit-v1.0.2.apk)
+* [Release notes and SHA-256 checksum](https://github.com/Majkey25/scrollit/releases/tag/v1.0.2)
 
 ## What the app does
 
@@ -51,8 +51,8 @@ flowchart TD
 [PermissionState](app/src/main/java/cz/teply/scrollit/PermissionState.kt) tracks readiness. [OverlayService](app/src/main/java/cz/teply/scrollit/OverlayService.kt) runs the controls. When switching modes, return to the main screen to check the newly selected service.
 
 [Privacy policy, terms and data deletion](https://majkey25.github.io/scrollit/)
-are linked from the main screen. Version 1.0.1 asks for explicit Accessibility
-gesture consent and removes unused screen-content retrieval capability.
+are linked from the main screen. Since version 1.0.1, ScrollIt asks for explicit
+Accessibility gesture consent and does not request access to screen contents.
 
 1. **Draw over other apps** (`SYSTEM_ALERT_WINDOW`)
 2. One scroll backend:
