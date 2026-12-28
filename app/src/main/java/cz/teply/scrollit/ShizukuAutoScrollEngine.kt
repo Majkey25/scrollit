@@ -43,7 +43,7 @@ object ShizukuAutoScrollEngine {
     private var binding = false
 
     @Volatile
-    private var speedLevel = ScrollSpeed.DEFAULT_LEVEL
+    private var touchProfile = TouchScrollProfileFactory.create(ScrollSpeed.DEFAULT_LEVEL)
 
     private var touchX = 0f
     private var touchStartY = 0f
@@ -79,7 +79,7 @@ object ShizukuAutoScrollEngine {
             synchronized(touchLock) {
                 val path = touchPath ?: return
                 val currentService = service
-                val profile = TouchScrollProfileFactory.create(speedLevel)
+                val profile = touchProfile
                 val nextY = path.nextY(profile.distancePerTickPx)
                 val injected = try {
                     when {
@@ -202,14 +202,14 @@ object ShizukuAutoScrollEngine {
                 return ShizukuStartResult.InjectionFailed
             }
 
-            speedLevel = ScrollSpeed.clamp(level)
+            touchProfile = TouchScrollProfileFactory.create(level)
             touchX = x
             touchStartY = startY
             touchPath = path
             workerHandler.removeCallbacks(touchTick)
             workerHandler.postDelayed(
                 touchTick,
-                TouchScrollProfileFactory.create(speedLevel).frameIntervalMs,
+                touchProfile.frameIntervalMs,
             )
             notifyStateChanged()
             return ShizukuStartResult.Started
@@ -217,7 +217,7 @@ object ShizukuAutoScrollEngine {
     }
 
     fun updateSpeedLevel(level: Int) {
-        speedLevel = ScrollSpeed.clamp(level)
+        touchProfile = TouchScrollProfileFactory.create(level)
     }
 
     fun isRunning(): Boolean = touchPath != null
