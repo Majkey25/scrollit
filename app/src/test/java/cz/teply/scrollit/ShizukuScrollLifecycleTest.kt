@@ -87,6 +87,34 @@ class ShizukuScrollLifecycleTest {
     }
 
     @Test
+    fun reusedPointerData_resetsPressureAndPositionAcrossTouches() {
+        val samples = mutableListOf<List<Float>>()
+        val stream = TouchStream {
+            assertEquals(0, it.getPointerId(0))
+            assertEquals(MotionEvent.TOOL_TYPE_FINGER, it.getToolType(0))
+            samples += listOf(it.x, it.y, it.pressure, it.size)
+            true
+        }
+
+        assertTrue(stream.startTouch(1f, 10f))
+        assertTrue(stream.moveTouch(1f, 8f))
+        assertTrue(stream.finishTouch())
+        assertTrue(stream.startTouch(2f, 12f))
+        assertTrue(stream.cancelTouch())
+
+        assertEquals(
+            listOf(
+                listOf(1f, 10f, 1f, 1f),
+                listOf(1f, 8f, 1f, 1f),
+                listOf(1f, 8f, 0f, 1f),
+                listOf(2f, 12f, 1f, 1f),
+                listOf(2f, 12f, 0f, 1f),
+            ),
+            samples,
+        )
+    }
+
+    @Test
     fun switchingToTouch_stopsAutoScrollAndClearsRunningStatus() {
         activity.get().findViewById<Button>(R.id.modeTouchButton).performClick()
         main.runUntilEmpty()

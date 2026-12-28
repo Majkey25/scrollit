@@ -70,6 +70,12 @@ internal class TouchStream(private val inject: (MotionEvent) -> Boolean) {
     private var touchDownTime = 0L
     private var touchX = 0f
     private var touchY = 0f
+    // Stream methods are synchronized. MotionEvent.obtain copies these values into each event.
+    private val properties = arrayOf(MotionEvent.PointerProperties().apply {
+        id = 0
+        toolType = MotionEvent.TOOL_TYPE_FINGER
+    })
+    private val coordinates = arrayOf(MotionEvent.PointerCoords().apply { size = 1f })
 
     @Synchronized
     fun startTouch(x: Float, y: Float): Boolean {
@@ -120,23 +126,18 @@ internal class TouchStream(private val inject: (MotionEvent) -> Boolean) {
     }
 
     private fun injectTouch(action: Int, x: Float, y: Float): Boolean {
-        val pointerProperties = MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = MotionEvent.TOOL_TYPE_FINGER
-        }
-        val pointerCoords = MotionEvent.PointerCoords().apply {
+        coordinates[0].apply {
             this.x = x
             this.y = y
             pressure = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0f else 1f
-            size = 1f
         }
         val event = MotionEvent.obtain(
             touchDownTime,
             SystemClock.uptimeMillis(),
             action,
             1,
-            arrayOf(pointerProperties),
-            arrayOf(pointerCoords),
+            properties,
+            coordinates,
             0,
             0,
             1f,
